@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>plant-game · Systems Tracker</title>
+<style>
+  :root {
+    --bg: #11150f;
+    --panel: #1a2017;
+    --panel2: #222b1e;
+    --border: #36422f;
+    --text: #e4ead9;
+    --muted: #9aa78c;
+    --green: #8bc34a;
+    --green-dim: #5a8f3c;
+    --amber: #e0b94f;
+    --red: #e06c5a;
+    --blue: #6db3c9;
+    --done: #8bc34a;
+    --partial: #e0b94f;
+    --missing: #7d8a73;
+    --broken: #e06c5a;
+    font-size: 15px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    line-height: 1.55;
+  }
+  a { color: var(--blue); }
+  code { background: #0c0f0a; padding: 1px 5px; border-radius: 4px; font-size: 0.9em; color: #c9d6b8; }
+
+  header {
+    padding: 28px 32px 20px; border-bottom: 1px solid var(--border);
+    background: linear-gradient(180deg, #1a2017 0%, #11150f 100%);
+  }
+  header h1 { margin: 0 0 4px; font-size: 1.5rem; letter-spacing: 1px; }
+  header h1 .leaf { color: var(--green); }
+  .snapshot { color: var(--muted); font-size: 0.8rem; }
+
+  .progress-wrap { margin-top: 16px; max-width: 720px; }
+  .progress-label { display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
+  .progress-bar { height: 14px; background: #0c0f0a; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+  .progress-fill { height: 100%; background: linear-gradient(90deg, var(--green-dim), var(--green)); width: 0%; transition: width 0.5s ease; }
+
+  nav { display: flex; gap: 4px; padding: 0 32px; border-bottom: 1px solid var(--border); background: #161b13; position: sticky; top: 0; z-index: 10; flex-wrap: wrap; }
+  nav button {
+    background: none; border: none; color: var(--muted); padding: 12px 16px; cursor: pointer;
+    font-family: inherit; font-size: 0.85rem; border-bottom: 2px solid transparent; letter-spacing: 0.5px;
+  }
+  nav button:hover { color: var(--text); }
+  nav button.active { color: var(--green); border-bottom-color: var(--green); }
+
+  main { padding: 24px 32px 80px; max-width: 1100px; margin: 0 auto; }
+  .tab { display: none; }
+  .tab.active { display: block; animation: fadein 0.25s ease; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; } }
+
+  h2 { font-size: 1.1rem; color: var(--green); margin: 28px 0 12px; letter-spacing: 1px; }
+  h2:first-child { margin-top: 0; }
+  .hint { color: var(--muted); font-size: 0.8rem; margin: -6px 0 14px; }
+
+  /* ── Overview tiles ── */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .tile { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .tile .num { font-size: 1.8rem; font-weight: bold; }
+  .tile .lbl { color: var(--muted); font-size: 0.75rem; letter-spacing: 1px; text-transform: uppercase; }
+
+  /* ── Status pills ── */
+  .pill { display: inline-block; padding: 1px 9px; border-radius: 10px; font-size: 0.7rem; letter-spacing: 0.5px; font-weight: bold; }
+  .pill.done    { background: rgba(139,195,74,0.15); color: var(--done);    border: 1px solid var(--done); }
+  .pill.partial { background: rgba(224,185,79,0.12); color: var(--partial); border: 1px solid var(--partial); }
+  .pill.missing { background: rgba(125,138,115,0.12);color: var(--missing); border: 1px solid var(--missing); }
+  .pill.broken  { background: rgba(224,108,90,0.12); color: var(--broken);  border: 1px solid var(--broken); }
+
+  /* ── Filters ── */
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; align-items: center; }
+  .filters .chip {
+    background: var(--panel); border: 1px solid var(--border); color: var(--muted); border-radius: 16px;
+    padding: 4px 14px; cursor: pointer; font-family: inherit; font-size: 0.78rem;
+  }
+  .filters .chip.on { color: var(--text); border-color: var(--green); background: rgba(139,195,74,0.08); }
+  .filters input {
+    background: var(--panel); border: 1px solid var(--border); color: var(--text); border-radius: 16px;
+    padding: 5px 14px; font-family: inherit; font-size: 0.78rem; outline: none; width: 200px;
+  }
+
+  /* ── System cards ── */
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+    cursor: pointer; transition: border-color 0.15s, transform 0.15s;
+  }
+  .card:hover { border-color: var(--green-dim); transform: translateY(-2px); }
+  .card.expanded { grid-column: 1 / -1; cursor: default; }
+  .card .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .card h3 { margin: 0; font-size: 0.95rem; }
+  .card .group-tag { color: var(--muted); font-size: 0.68rem; text-transform: uppercase; letter-spacing: 1px; }
+  .card .summary { color: var(--muted); font-size: 0.82rem; margin-top: 6px; }
+  .card .details { display: none; margin-top: 12px; border-top: 1px dashed var(--border); padding-top: 12px; font-size: 0.85rem; }
+  .card.expanded .details { display: block; }
+  .card .details ul { margin: 6px 0; padding-left: 20px; }
+  .card .files { margin-top: 8px; }
+  .card .files code { margin-right: 6px; }
+  .todo-flag { color: var(--amber); }
+  .bug-flag { color: var(--broken); font-weight: bold; }
+
+  /* ── Architecture map ── */
+  .map-wrap { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 8px; overflow-x: auto; }
+  svg text { font-family: inherit; }
+  .map-node { cursor: pointer; }
+  .map-node rect { fill: var(--panel2); stroke: var(--border); stroke-width: 1.5; rx: 8; transition: stroke 0.15s; }
+  .map-node:hover rect { stroke: var(--green); }
+  .map-node.selected rect { stroke: var(--green); stroke-width: 2.5; }
+  .map-node.dimmed { opacity: 0.25; }
+  .map-node text { fill: var(--text); font-size: 12px; text-anchor: middle; pointer-events: none; }
+  .map-node .status-dot { stroke: none; }
+  .map-edge { stroke: #3d4a35; stroke-width: 1.2; fill: none; opacity: 0.5; transition: opacity 0.15s, stroke 0.15s; }
+  .map-edge.hl { stroke: var(--green); stroke-width: 2; opacity: 1; }
+  .map-edge.broken-edge { stroke: var(--broken); stroke-dasharray: 5 4; }
+  .map-edge.dimmed { opacity: 0.08; }
+  .edge-label { fill: var(--amber); font-size: 10px; text-anchor: middle; display: none; paint-order: stroke; stroke: #11150f; stroke-width: 3px; }
+  .edge-label.hl { display: block; }
+  #map-detail { margin-top: 14px; background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 14px 18px; font-size: 0.85rem; min-height: 54px; }
+  #map-detail .placeholder { color: var(--muted); }
+
+  table { border-collapse: collapse; width: 100%; font-size: 0.82rem; margin: 8px 0 24px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--panel2); color: var(--green); font-weight: normal; letter-spacing: 0.5px; }
+  td { background: var(--panel); }
+
+  /* ── Day loop flow ── */
+  .flow { display: flex; gap: 0; flex-wrap: wrap; align-items: stretch; margin-bottom: 8px; }
+  .flow-step {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+    width: 185px; cursor: pointer; transition: border-color 0.15s; position: relative; margin-right: 28px; margin-bottom: 16px;
+  }
+  .flow-step:hover, .flow-step.sel { border-color: var(--green); }
+  .flow-step::after {
+    content: "▶"; position: absolute; right: -22px; top: 50%; transform: translateY(-50%);
+    color: var(--green-dim); font-size: 12px;
+  }
+  .flow-step:last-child::after { content: "⟲"; font-size: 16px; }
+  .flow-step .n { color: var(--green); font-size: 0.7rem; }
+  .flow-step h4 { margin: 2px 0 4px; font-size: 0.85rem; }
+  .flow-step p { margin: 0; color: var(--muted); font-size: 0.72rem; }
+  #flow-detail { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 14px 18px; font-size: 0.85rem; min-height: 50px; }
+  #flow-detail .placeholder { color: var(--muted); }
+
+  /* ── Roadmap ── */
+  .roadmap-controls { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+  .roadmap-controls button {
+    background: var(--panel); border: 1px solid var(--border); color: var(--muted); border-radius: 6px;
+    padding: 5px 12px; cursor: pointer; font-family: inherit; font-size: 0.75rem;
+  }
+  .roadmap-controls button:hover { color: var(--text); border-color: var(--green-dim); }
+  .ms-block { margin-bottom: 26px; }
+  .ms-block h3 { font-size: 0.9rem; margin: 0 0 8px; }
+  .ms-block h3 .tag { font-size: 0.7rem; padding: 1px 8px; border-radius: 8px; margin-right: 8px; }
+  .tag.p0 { background: rgba(224,108,90,0.15); color: var(--red); border: 1px solid var(--red); }
+  .tag.p1 { background: rgba(224,185,79,0.12); color: var(--amber); border: 1px solid var(--amber); }
+  .tag.p2 { background: rgba(109,179,201,0.12); color: var(--blue); border: 1px solid var(--blue); }
+  .task {
+    display: flex; gap: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 14px; margin-bottom: 8px; align-items: flex-start; transition: opacity 0.2s;
+  }
+  .task input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--green); margin-top: 2px; cursor: pointer; flex-shrink: 0; }
+  .task.checked { opacity: 0.45; }
+  .task.checked .t-title { text-decoration: line-through; }
+  .task .t-title { font-size: 0.88rem; }
+  .task .t-desc { color: var(--muted); font-size: 0.78rem; margin-top: 3px; }
+  .task .t-desc code { font-size: 0.85em; }
+
+  footer { text-align: center; color: var(--muted); font-size: 0.72rem; padding: 30px; border-top: 1px solid var(--border); }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; margin: 10px 0 18px; font-size: 0.75rem; color: var(--muted); align-items: center; }
+  .legend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1><span class="leaf">❦</span> plant-game · Systems Tracker</h1>
+  <div class="snapshot">Authoritative development doc · snapshot of commit <code>7cc22b2</code> · generated 2026-06-10 · Godot 4.6</div>
+  <div class="progress-wrap">
+    <div class="progress-label"><span>MVP progress (roadmap items checked)</span><span id="progress-pct">0%</span></div>
+    <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+  </div>
+</header>
+
+<nav id="nav">
+  <button data-tab="overview" class="active">Overview</button>
+  <button data-tab="systems">Systems</button>
+  <button data-tab="map">Architecture Map</button>
+  <button data-tab="loop">Day Loop &amp; Stages</button>
+  <button data-tab="roadmap">MVP Roadmap</button>
+</nav>
+
+<main>
+
+  <!-- ════════ OVERVIEW ════════ -->
+  <section class="tab active" id="tab-overview">
+    <h2>State of the garden</h2>
+    <div class="tiles" id="overview-tiles"></div>
+
+    <h2>How the game works (30-second version)</h2>
+    <p style="font-size:0.88rem; max-width:760px;">
+      A cozy plant-care game. The screen is split in two: the <b>journal</b> (left) holds care instructions,
+      and the <b>plant room</b> (right) is where you act. Each day you read the journal, do the right things
+      (add soil, water, open/close curtains, pull weeds…), then end the day. At night your actions are checked
+      against the current stage's <b>conditions</b> — fail and you lose one of 3 lives. Days advance through
+      <b>stages</b> that unlock new tools, new conditions, and new random events.
+    </p>
+
+    <h2>Top blockers for MVP</h2>
+    <div id="overview-blockers"></div>
+
+    <h2>Known bugs</h2>
+    <p style="font-size:0.88rem;">
+      <span class="bug-flag">●</span> <code>seed.gd:4</code> connects to <code>EventBus.seed_on_pot</code>,
+      a signal that <b>does not exist</b> in <code>event_bus.gd</code>. There's also no
+      <code>["seed","pot"]</code> entry in the interaction map and no Seed node in <code>game.tscn</code> —
+      the whole seed system is half-wired. (Tracked as roadmap item "Wire up the seed system".)
+    </p>
+  </section>
+
+  <!-- ════════ SYSTEMS ════════ -->
+  <section class="tab" id="tab-systems">
+    <h2>All game systems</h2>
+    <p class="hint">Click a card to expand it. Filter by status or group, or search.</p>
+    <div class="filters" id="sys-filters">
+      <button class="chip on" data-f="all">all</button>
+      <button class="chip" data-f="done">✔ done</button>
+      <button class="chip" data-f="partial">◐ partial</button>
+      <button class="chip" data-f="missing">○ missing</button>
+      <button class="chip" data-f="broken">✖ broken</button>
+      <span style="width:10px"></span>
+      <button class="chip on" data-g="all">every group</button>
+      <button class="chip" data-g="core">core</button>
+      <button class="chip" data-g="object">objects &amp; tools</button>
+      <button class="chip" data-g="ui">ui &amp; meta</button>
+      <input type="search" id="sys-search" placeholder="search…">
+    </div>
+    <div class="cards" id="sys-cards"></div>
+  </section>
+
+  <!-- ════════ MAP ════════ -->
+  <section class="tab" id="tab-map">
+    <h2>Architecture map</h2>
+    <p class="hint">Everything talks through the <b>EventBus</b> autoload (hub-and-spoke, by design — see README).
+       Click a node to highlight its connections and signals. Solid green = signal flow when selected;
+       dashed red = the broken seed wiring. Click empty space to deselect.</p>
+    <div class="legend">
+      <span><span class="dot" style="background:var(--done)"></span>done</span>
+      <span><span class="dot" style="background:var(--partial)"></span>partial</span>
+      <span><span class="dot" style="background:var(--missing)"></span>missing</span>
+      <span><span class="dot" style="background:var(--broken)"></span>broken</span>
+    </div>
+    <div class="map-wrap">
+      <svg id="arch-svg" viewBox="0 0 980 560" width="100%" style="min-width:760px"></svg>
+    </div>
+    <div id="map-detail"><span class="placeholder">Select a node above to see its role, files, and connections.</span></div>
+
+    <h2>Signal reference</h2>
+    <table>
+      <tr><th>Signal (EventBus)</th><th>Emitted by</th><th>Listened to by</th><th>Purpose</th></tr>
+      <tr><td><code>items_interacted</code></td><td>ReceivableComponent (on mouse release over target)</td><td>EventBus itself, weed.gd</td><td>Raw "draggable X dropped on receivable Y"; EventBus translates it via <code>interaction_map</code></td></tr>
+      <tr><td><code>soil_on_pot</code></td><td>EventBus (interaction map)</td><td>soil.gd, pot.gd, level_manager.gd</td><td>Soil bag consumed, pot shows soil, state <code>has_soil = true</code></td></tr>
+      <tr><td><code>water_on_pot</code></td><td>EventBus (interaction map)</td><td>watering_can.gd, level_manager.gd</td><td>Pour animation, state <code>was_watered_today = true</code></td></tr>
+      <tr><td><code>next_day_requested</code></td><td>⚠ debug Enter key in game_manager.gd</td><td>game_manager.gd</td><td>Starts the night-fade tween</td></tr>
+      <tr><td><code>begin_nighttime</code></td><td>game_manager.gd (after fade)</td><td>level_manager.gd</td><td>Conditions checked, lives updated, day++</td></tr>
+      <tr><td><code>end_nighttime</code></td><td>level_manager.gd</td><td>game_manager.gd, level_manager.gd</td><td>Dawn fade; new day set up (new conditions/events, random events fired)</td></tr>
+      <tr><td><code>stage_changed</code></td><td>level_manager.gd</td><td>game_manager.gd</td><td>Reveal/enable the new stage's objects</td></tr>
+      <tr><td><code>changed_bud_color</code></td><td>level_manager.gd (random event)</td><td>bud.gd</td><td>Bud flips to a different random color</td></tr>
+      <tr><td><code>grow_weeds</code></td><td>level_manager.gd (random event)</td><td>weed.gd</td><td>A weed appears in the pot</td></tr>
+      <tr><td><code>no_op</code></td><td>EventBus (trowel→weed entries)</td><td>—</td><td>Placeholder so trowel→weed is a <i>valid</i> interaction (weed.gd reacts to raw <code>items_interacted</code> instead)</td></tr>
+      <tr><td><code style="color:var(--broken)">seed_on_pot</code></td><td colspan="3" style="color:var(--broken)">✖ Referenced by seed.gd but never declared — does not exist yet</td></tr>
+    </table>
+
+    <h2>Interaction map (drag → target)</h2>
+    <table>
+      <tr><th>Draggable id</th><th>Receivable id</th><th>Fires</th></tr>
+      <tr><td><code>soil</code></td><td><code>pot</code></td><td><code>soil_on_pot</code></td></tr>
+      <tr><td><code>water</code></td><td><code>pot</code></td><td><code>water_on_pot</code></td></tr>
+      <tr><td><code>trowel</code></td><td><code>weed1</code> / <code>weed2</code></td><td><code>no_op</code> (weed handles removal itself)</td></tr>
+      <tr><td><code style="color:var(--missing)">seed</code></td><td><code style="color:var(--missing)">pot</code></td><td style="color:var(--missing)">— not registered yet —</td></tr>
+    </table>
+  </section>
+
+  <!-- ════════ DAY LOOP ════════ -->
+  <section class="tab" id="tab-loop">
+    <h2>The day loop</h2>
+    <p class="hint">One full day, as implemented. Click a step for details and file references.</p>
+    <div class="flow" id="flow"></div>
+    <div id="flow-detail"><span class="placeholder">Select a step above.</span></div>
+
+    <h2>Stage breakdown</h2>
+    <p class="hint">Conditions are <b>cumulative</b>: each stage's conditions are checked in addition to all earlier ones
+      (see <code>new_conditions_per_stage.gd</code>). Stage formula in <code>level_manager.gd:84</code>:
+      day 0 → stage 0 · days 1–3 → stage 1 · day ≥ 4 → <code>day / 15 + 2</code>.</p>
+    <table>
+      <tr><th>Stage</th><th>Days</th><th>New conditions to pass the day</th><th>New random events</th><th>Stage-enter effects</th></tr>
+      <tr>
+        <td>0 · Setup</td><td>0</td>
+        <td>Pot has soil <span class="todo-flag">(+ has seed — deferred TODO)</span></td>
+        <td>—</td><td>—</td>
+      </tr>
+      <tr>
+        <td>1 · Sprout</td><td>1–3</td>
+        <td>Before sprouting: both curtains open <b>and</b> watered today. After: watered today.</td>
+        <td>—</td>
+        <td>Watering can appears</td>
+      </tr>
+      <tr>
+        <td>2 · Seedling</td><td>4–14</td>
+        <td>Zero weeds <b>and</b> bud color matches light level (0 light → RED, 1 → BLUE, 2 → YELLOW)</td>
+        <td><code>changed_bud_color</code>, <code>grow_weeds</code></td>
+        <td>Seedling visible, trowel appears</td>
+      </tr>
+      <tr>
+        <td style="color:var(--broken)">3+ · ???</td><td>15+</td>
+        <td colspan="3" style="color:var(--broken)">✖ Undefined — code <code>printerr</code>s and stops adding conditions/effects.
+          MVP must either add stage 3 content or end the game before day 15.</td>
+      </tr>
+    </table>
+
+    <h2>Random event distribution</h2>
+    <p style="font-size:0.85rem; max-width:760px;">
+      Each dawn, <code>level_manager.gd:_signal_random_events_for_day()</code> shuffles the event pool and decides how
+      many events fire: the first always fires (so from stage 2 onward at least one event hits every day), the second
+      with 50% probability, the third with 25%, and so on — capped by pool size. Chosen events emit immediately.
+      The pool grows as stages advance; currently only stage 2 contributes
+      (<code>changed_bud_color</code>, <code>grow_weeds</code>).
+    </p>
+  </section>
+
+  <!-- ════════ ROADMAP ════════ -->
+  <section class="tab" id="tab-roadmap">
+    <h2>MVP roadmap</h2>
+    <p class="hint">Checkbox state is saved in your browser (localStorage) and drives the progress bar in the header.
+      The list itself is a snapshot — regenerate or hand-edit this file as the project evolves.</p>
+    <div class="roadmap-controls">
+      <button id="rm-reset">↺ reset all checkboxes</button>
+      <span id="rm-count" style="color:var(--muted); font-size:0.78rem;"></span>
+    </div>
+    <div id="roadmap"></div>
+  </section>
+
+</main>
+
+<footer>
+  plant-game systems tracker · single-file doc, no dependencies — open anywhere, commit it like code.<br>
+  Regenerate after big merges so the snapshot stays honest. ❦
+</footer>
+
+<script>
+"use strict";
+
+/* ════════════════════════════════════════════════════════════
+   DATA — the single source of truth for this doc.
+   Edit these arrays to keep the tracker authoritative.
+   ════════════════════════════════════════════════════════════ */
+
+const SYSTEMS = [
+  {
+    id: "dragdrop", name: "Drag & Drop framework", group: "core", status: "done",
+    files: ["scripts/draggable_component.gd"],
+    summary: "World-space Area2D dragging with juice: hover lift, drop shadow, velocity tilt, resting positions, bounds clamping.",
+    details: `<ul>
+      <li>Attach a <code>DraggableComponent</code> (Area2D) + sprite + collision polygon; set <code>item_id</code> and <code>visual_node</code> — the script handles the rest.</li>
+      <li>Auto-generates a shadow by duplicating the visual node; tilts up to <code>max_angle_degrees</code> based on drag velocity.</li>
+      <li><b>Resting positions:</b> on release, snaps to the nearest one and emits <code>returning_to_resting_position(index)</code> — this is how the curtains know if they're open (index 1) or closed (index 0).</li>
+      <li>Default bounds restrict dragging to the right 60% of the viewport (the plant-room panel).</li>
+    </ul>`
+  },
+  {
+    id: "receivable", name: "Receivables (drop targets)", group: "core", status: "done",
+    files: ["scripts/receivable_component.gd"],
+    summary: "Drop targets that glow (outline shader) when a *valid* draggable hovers, and emit items_interacted on release.",
+    details: `<ul>
+      <li>Checks <code>EventBus.interaction_map</code> to only show the outline for valid pairs.</li>
+      <li>On mouse release while overlapping, emits <code>EventBus.items_interacted(item_id, receivable_id)</code>.</li>
+      <li>Requires the visual node to carry the outline ShaderMaterial.</li>
+    </ul>`
+  },
+  {
+    id: "eventbus", name: "EventBus (autoload)", group: "core", status: "partial",
+    files: ["scripts/event_bus.gd"],
+    summary: "Global signal hub + the interaction_map registry of valid drag→target pairs. Missing the seed signal.",
+    details: `<ul>
+      <li>Deliberate “anti-pattern by choice” (README): any node can talk to any other without direct dependencies.</li>
+      <li>Owns <code>interaction_map</code>: soil→pot, water→pot, trowel→weed1/weed2.</li>
+      <li><span class="bug-flag">✖ Missing <code>seed_on_pot</code> signal and <code>["seed","pot"]</code> map entry — seed.gd references it and will error.</span></li>
+    </ul>`
+  },
+  {
+    id: "state", name: "Level state model", group: "core", status: "done",
+    files: ["scripts/models/level_state.gd", "scripts/models/state.gd", "scripts/models/enums.gd"],
+    summary: "LevelState = Pot (soil/seed/sprouted/watered/weeds) + Room (curtains → light level) + Plant (bud color).",
+    details: `<ul>
+      <li><code>State.Pot</code>: has_soil, has_seed <span class="todo-flag">(declared but never set — waiting on seed system)</span>, has_sprouted, was_watered_today, num_weeds.</li>
+      <li><code>State.Room</code>: curtain booleans, <code>get_light_level()</code> = 0–2.</li>
+      <li><code>State.Plant</code>: bud_color (<code>Enums.BudColor</code>: YELLOW/BLUE/RED).</li>
+    </ul>`
+  },
+  {
+    id: "levelmanager", name: "LevelManager (autoload)", group: "core", status: "partial",
+    files: ["scripts/level_manager.gd"],
+    summary: "The game's brain: day loop, cumulative condition checks, stage advancement, lives, random event pool.",
+    details: `<ul>
+      <li>On <code>begin_nighttime</code>: evaluates ALL accumulated conditions against level state, decrements lives on failure, advances the day, emits <code>stage_changed</code> when the stage rolls over, then <code>end_nighttime</code>.</li>
+      <li>On dawn (<code>_setup_day</code>): resets daily state, appends new stage conditions/events, fires random events.</li>
+      <li><span class="todo-flag">TODO (line 52): game over when lives hit 0 — currently just prints.</span></li>
+      <li><span class="todo-flag">TODO (line 59): delay end_nighttime for a success jingle.</span></li>
+      <li><span class="todo-flag">TODO (line 14): event pools for stages beyond 2.</span></li>
+    </ul>`
+  },
+  {
+    id: "conditions", name: "Conditions per stage", group: "core", status: "partial",
+    files: ["scripts/new_conditions_per_stage.gd"],
+    summary: "Static condition functions, one per stage, checked cumulatively. Defined for stages 0–2 only.",
+    details: `<ul>
+      <li>Stage 0: has_soil <span class="todo-flag">(has_seed deferred until seed asset exists — line 6)</span>.</li>
+      <li>Stage 1: pre-sprout needs both curtains open + watered; post-sprout just watered.</li>
+      <li>Stage 2: zero weeds + bud color must match light level (RED/BLUE/YELLOW for 0/1/2 open curtains).</li>
+      <li><span class="todo-flag">Stage 3+ undefined — required for MVP unless the game ends before day 15.</span></li>
+    </ul>`
+  },
+  {
+    id: "gamemanager", name: "GameManager (visual orchestration)", group: "core", status: "partial",
+    files: ["scripts/game_manager.gd"],
+    summary: "Reacts to events to change visuals: night/dawn shader tweens, curtain darkness, stage-enter reveals.",
+    details: `<ul>
+      <li><code>stage_enter_effects</code>: stage 1 reveals watering can, stage 2 reveals seedling + trowel. <span class="todo-flag">TODO (line 11): stages 3+ empty.</span></li>
+      <li>Per-frame: reads curtain drag positions → drives <code>darkness_from_*_curtain</code> shader params.</li>
+      <li><span class="bug-flag">⚠ Debug-only day-end: Enter key emits next_day_requested (line 63, “make sure to remove this!!!”). MVP needs a real End-Day control.</span></li>
+    </ul>`
+  },
+  {
+    id: "daynight", name: "Day/Night cycle & post-process shader", group: "core", status: "done",
+    files: ["scripts/game_manager.gd", "scenes/game.tscn (PostProcessLayer)"],
+    summary: "Night fade in/out via tweened night_progress shader param; curtains independently darken the room.",
+    details: `<ul>
+      <li><code>next_day_requested</code> → 1.125s fade to night → <code>begin_nighttime</code> (logic runs) → <code>end_nighttime</code> → fade back to day.</li>
+      <li>Curtain darkness lerps from 0.83 (closed) to 1.0 (open) per curtain, fed to the same shader.</li>
+    </ul>`
+  },
+  {
+    id: "events", name: "Random events", group: "core", status: "partial",
+    files: ["scripts/level_manager.gd"],
+    summary: "Daily event roll with halving probability per extra event. Pool: bud color change + weed growth (stage 2 only).",
+    details: `<ul>
+      <li>Events are plain EventBus signals stored per-stage in <code>_new_events_per_stage</code>; pool accumulates as stages advance.</li>
+      <li><span class="todo-flag">Only 2 events exist. More variety (per stage) is on the roadmap.</span></li>
+    </ul>`
+  },
+  {
+    id: "pot", name: "Pot", group: "object", status: "partial",
+    files: ["scripts/pot.gd", "scenes/game.tscn"],
+    summary: "The central receivable. Shows soil when soil is dropped on it; hosts the seedling, bud, and weeds.",
+    details: `<ul>
+      <li>ReceivableComponent id <code>pot</code>; children: Soil sprite, Seedling (Base + Bud), Weed1, Weed2.</li>
+      <li><span class="todo-flag">TODO (line 13): show seed texture when seed is dropped — blocked on seed system.</span></li>
+    </ul>`
+  },
+  {
+    id: "soil", name: "Soil bag", group: "object", status: "done",
+    files: ["scripts/soil.gd"],
+    summary: "Draggable; on soil_on_pot it frees itself (one-time use) and the pot fills with soil.",
+    details: `<ul><li>Sets <code>pot_state.has_soil</code> via LevelManager listener. Stage 0's only condition.</li></ul>`
+  },
+  {
+    id: "wateringcan", name: "Watering can", group: "object", status: "done",
+    files: ["scripts/watering_can.gd"],
+    summary: "Appears at stage 1. Drag onto pot → tilts -45° pour animation, disables dragging during it, sets watered state.",
+    details: `<ul><li>Two-step tween (tilt, hold 0.5s, tilt back) re-enables its DraggableComponent when done.</li></ul>`
+  },
+  {
+    id: "curtains", name: "Curtains & light level", group: "object", status: "done",
+    files: ["scripts/curtain_left.gd", "scripts/curtain_right.gd"],
+    summary: "Two draggables with open/closed resting positions. Drive room light level (0–2) and the darkness shader.",
+    details: `<ul>
+      <li>Resting position index 1 = open. Updates <code>room_state.is_*_curtain_open</code> on settle.</li>
+      <li>Light level feeds the stage-2 bud-color condition and the screen darkening.</li>
+    </ul>`
+  },
+  {
+    id: "weeds", name: "Weeds", group: "object", status: "done",
+    files: ["scripts/weed.gd", "scenes/game.tscn"],
+    summary: "grow_weeds event reveals a weed (num_weeds++). Trowel dropped on it hides it again (num_weeds--).",
+    details: `<ul>
+      <li>Two weed nodes (weed1, weed2) as receivables inside the pot; trowel→weed is a registered interaction.</li>
+      <li>Stage-2 condition requires zero weeds at day's end.</li>
+    </ul>`
+  },
+  {
+    id: "trowel", name: "Trowel", group: "object", status: "done",
+    files: ["scenes/game.tscn", "scripts/weed.gd"],
+    summary: "Stage-2 tool. Pure draggable — weed removal logic lives in weed.gd reacting to items_interacted.",
+    details: `<ul><li>Revealed by GameManager on stage 2. No script of its own.</li></ul>`
+  },
+  {
+    id: "bud", name: "Bud color system", group: "object", status: "done",
+    files: ["scripts/bud.gd"],
+    summary: "Random event flips the bud to a different color (yellow/blue/red via modulate). Player must match it to light level.",
+    details: `<ul>
+      <li><code>changed_bud_color</code> picks a random color ≠ current, updates state + sprite modulate.</li>
+      <li>Counterplay: open/close curtains so light level matches the color (stage-2 condition).</li>
+    </ul>`
+  },
+  {
+    id: "seed", name: "Seed", group: "object", status: "broken",
+    files: ["scripts/seed.gd", "assets/textures/plant/seed.png"],
+    summary: "Half-built: script + asset exist, but the signal it needs doesn't, and it isn't in the scene or interaction map.",
+    details: `<ul>
+      <li><span class="bug-flag">✖ seed.gd:4 connects to <code>EventBus.seed_on_pot</code> — signal doesn't exist (runtime error if this node enters the tree).</span></li>
+      <li>Needs: signal declaration, <code>["seed","pot"]</code> interaction entry, Seed draggable node in game.tscn, <code>has_seed</code> state set, pot seed texture, stage-0 condition update.</li>
+    </ul>`
+  },
+  {
+    id: "scissors", name: "Scissors (future tool)", group: "object", status: "missing",
+    files: ["assets/textures/scissors.png"],
+    summary: "Asset imported, but no scene node, script, or interaction. Presumably a pruning tool for a later stage.",
+    details: `<ul><li>Decide: in or out of MVP scope. If in, follow the README “adding a tool” workflow.</li></ul>`
+  },
+  {
+    id: "journal", name: "Journal (left panel)", group: "ui", status: "partial",
+    files: ["scripts/journal.gd", "scenes/journal.tscn", "scenes/page.tscn"],
+    summary: "10 tabs ↔ 10 pages, tab switching works with selected-tab textures. Pages are placeholder labels.",
+    details: `<ul>
+      <li>Tab click → <code>switch_page(i)</code> shows page i and swaps tab textures. Mechanics done.</li>
+      <li><span class="todo-flag">Content missing: pages need the actual care instructions that teach each stage's conditions — this is the core “read the journal, then act” gameplay.</span></li>
+    </ul>`
+  },
+  {
+    id: "endday", name: "End Day control", group: "ui", status: "missing",
+    files: ["scripts/game_manager.gd:63"],
+    summary: "No in-game way to end the day — currently a debug Enter-key handler marked “remove this!!!”.",
+    details: `<ul><li>Needs a diegetic control (button/bell/bed?) that emits <code>next_day_requested</code>.</li></ul>`
+  },
+  {
+    id: "hud", name: "Lives & day HUD", group: "ui", status: "missing",
+    files: ["scripts/level_manager.gd:55"],
+    summary: "Lives (3) and day count exist in logic but are only print()ed to console. Player can't see them.",
+    details: `<ul><li>Could live in the journal panel (hearts on a page?) or as a small overlay in the room.</li></ul>`
+  },
+  {
+    id: "gameover", name: "Game over flow", group: "ui", status: "missing",
+    files: ["scripts/level_manager.gd:52"],
+    summary: "Lives decrement but nothing happens at 0. Explicit TODO: where does game-over logic live, what does it show?",
+    details: `<ul><li>Needs: detection (lives == 0), a game-over screen/animation, and restart handling.</li></ul>`
+  },
+  {
+    id: "wincon", name: "Win condition / ending", group: "ui", status: "missing",
+    files: [],
+    summary: "Undefined. The day counter runs forever (until stage 3+ errors). MVP needs a definition of “you win”.",
+    details: `<ul><li>Cheapest MVP cut: survive through stage 2 (day 14) → plant fully blooms → end screen.</li></ul>`
+  },
+  {
+    id: "audio", name: "Audio & SFX", group: "ui", status: "missing",
+    files: ["scripts/level_manager.gd:59"],
+    summary: "No audio at all. The code already anticipates a day-passed success jingle (TODO at end_nighttime).",
+    details: `<ul><li>MVP set: day pass/fail stingers, water pour, drag pickup/drop, page flip.</li></ul>`
+  },
+];
+
+const ROADMAP = [
+  { p: "p0", title: "Blockers — game isn't playable end-to-end without these", items: [
+    { id: "end-day-button", t: "Add a real End Day control", d: 'Replace the debug Enter-key handler (<code>game_manager.gd:63</code>, “make sure to remove this!!!”) with a diegetic button/object that emits <code>next_day_requested</code>.' },
+    { id: "seed-system", t: "Wire up the seed system (fixes live bug)", d: 'Declare <code>seed_on_pot</code> in EventBus, add <code>["seed","pot"]</code> to interaction_map, add a Seed draggable to game.tscn, set <code>has_seed</code> in LevelManager, show seed texture in pot (<code>pot.gd:13</code>), and re-enable the stage-0 condition (<code>new_conditions_per_stage.gd:6</code>).' },
+    { id: "game-over", t: "Implement game over", d: 'Lives reach 0 → something must happen (<code>level_manager.gd:52</code>). Decide where the logic lives, show a fail state, allow restart.' },
+    { id: "win-condition", t: "Define and implement the ending", d: 'Pick the MVP win condition (suggested: survive stage 2 → bloom → end screen) so the game doesn\'t run into undefined stage 3+ at day 15.' },
+    { id: "hud", t: "Show lives + day to the player", d: 'Both are print-only today (<code>level_manager.gd:55</code>). Hearts + day counter, possibly inside the journal.' },
+  ]},
+  { p: "p1", title: "MVP polish — the game teaches and rewards", items: [
+    { id: "journal-content", t: "Write journal page content", d: 'Pages are placeholder labels. Each stage\'s conditions need to be discoverable in the journal — this IS the core gameplay loop (read → act).' },
+    { id: "stage-3", t: "Stage 3+ content — or cap the game at stage 2", d: 'Fill <code>stage_enter_effects</code> (<code>game_manager.gd:11</code>), conditions, and event pools (<code>level_manager.gd:14</code>) for stage 3+, OR end the game before day 15. Scissors asset is ready if stage 3 wants a pruning mechanic.' },
+    { id: "sfx", t: "Day pass/fail sound effects", d: 'Success jingle with a delayed <code>end_nighttime</code> (anticipated at <code>level_manager.gd:59</code>), plus a fail stinger.' },
+  ]},
+  { p: "p2", title: "Pre-release cleanup", items: [
+    { id: "debug-cleanup", t: "Strip debug code", d: 'Remove the Enter-key handler, print statements, and dead <code>_process_curtain_lighting()</code>; delete <code>draggable_test.tscn</code> / <code>receivable_test.tscn</code> if no longer needed.' },
+    { id: "todo-sweep", t: "Final TODO sweep", d: 'README warns: “look at them closely before release”. 8 TODOs in scripts as of this snapshot — re-grep before shipping.' },
+    { id: "asset-tidy", t: "Asset tidy-up", d: 'Stray <code>background.jpg…tmp</code> file in assets/textures; scissors.png unused — keep or cut.' },
+  ]},
+];
+
+/* Architecture map: nodes + edges */
+const MAP_NODES = [
+  { id: "eventbus",    x: 470, y: 270, w: 130, h: 46, label: "EventBus",        sub: "autoload hub" },
+  { id: "levelmanager",x: 740, y: 270, w: 150, h: 46, label: "LevelManager",    sub: "day loop · lives" },
+  { id: "gamemanager", x: 700, y: 110, w: 150, h: 46, label: "GameManager",     sub: "visuals · stages" },
+  { id: "conditions",  x: 880, y: 400, w: 150, h: 46, label: "Conditions",      sub: "per-stage checks" },
+  { id: "state",       x: 880, y: 170, w: 140, h: 46, label: "LevelState",      sub: "pot · room · plant" },
+  { id: "dragdrop",    x: 235, y: 110, w: 170, h: 46, label: "Drag & Drop",     sub: "draggable + receivable" },
+  { id: "seed",        x: 80,  y: 200, w: 110, h: 46, label: "Seed",            sub: "✖ broken" },
+  { id: "soil",        x: 90,  y: 300, w: 110, h: 46, label: "Soil",            sub: "stage 0" },
+  { id: "wateringcan", x: 130, y: 400, w: 140, h: 46, label: "Watering Can",    sub: "stage 1" },
+  { id: "curtains",    x: 310, y: 470, w: 130, h: 46, label: "Curtains",        sub: "light 0–2" },
+  { id: "weeds",       x: 480, y: 490, w: 110, h: 46, label: "Weeds",           sub: "stage 2 event" },
+  { id: "bud",         x: 630, y: 450, w: 110, h: 46, label: "Bud",             sub: "color event" },
+  { id: "trowel",      x: 350, y: 380, w: 110, h: 46, label: "Trowel",          sub: "stage 2 tool" },
+  { id: "journal",     x: 420, y: 60,  w: 130, h: 46, label: "Journal UI",      sub: "not yet connected" },
+];
+
+const MAP_EDGES = [
+  { a: "dragdrop",    b: "eventbus",     label: "items_interacted" },
+  { a: "eventbus",    b: "soil",         label: "soil_on_pot" },
+  { a: "eventbus",    b: "wateringcan",  label: "water_on_pot" },
+  { a: "eventbus",    b: "weeds",        label: "grow_weeds · items_interacted" },
+  { a: "eventbus",    b: "bud",          label: "changed_bud_color" },
+  { a: "eventbus",    b: "gamemanager",  label: "stage_changed · next_day_requested · end_nighttime" },
+  { a: "gamemanager", b: "eventbus",     label: "begin_nighttime (after night fade)" },
+  { a: "eventbus",    b: "levelmanager", label: "begin/end_nighttime · soil/water_on_pot" },
+  { a: "levelmanager",b: "eventbus",     label: "stage_changed · random events" },
+  { a: "levelmanager",b: "conditions",   label: "calls each night" },
+  { a: "levelmanager",b: "state",        label: "owns LevelState" },
+  { a: "curtains",    b: "levelmanager", label: "writes room_state on settle" },
+  { a: "trowel",      b: "weeds",        label: "drag interaction removes weed" },
+  { a: "seed",        b: "eventbus",     label: "seed_on_pot — SIGNAL MISSING", broken: true },
+];
+
+const FLOW_STEPS = [
+  { n: "1", t: "Dawn / day setup", s: "reset · new conditions · events",
+    d: '<b><code>level_manager.gd:_setup_day()</code></b> — resets <code>was_watered_today</code>; if the stage just changed, appends that stage\'s conditions to the cumulative list and its events to the pool; then fires this day\'s random events (halving probability per extra event).' },
+  { n: "2", t: "Player acts", s: "drag tools · read journal",
+    d: 'Player drags items onto receivables. Valid pairs (per <code>interaction_map</code>) glow and fire signals that mutate <code>LevelState</code>: soil → has_soil, water → watered, curtains → light level, trowel → removes weeds. The journal (left panel) is where instructions will live.' },
+  { n: "3", t: "End day", s: "⚠ currently Enter key",
+    d: '<code>next_day_requested</code> → GameManager tweens the night shader over 1.125s, then emits <code>begin_nighttime</code>. <span class="bug-flag">The only trigger today is a debug Enter-key handler (game_manager.gd:63) — needs a real control for MVP.</span>' },
+  { n: "4", t: "Night: judgment", s: "conditions · lives · day++",
+    d: '<b><code>level_manager.gd:_on_nighttime_begin()</code></b> — ANDs together every accumulated condition against the level state. Fail → lives−1 <span class="todo-flag">(game over at 0 is TODO)</span>. Day increments; if the stage changes, <code>stage_changed</code> fires and GameManager reveals new objects.' },
+  { n: "5", t: "Dawn fade", s: "end_nighttime → loop",
+    d: '<code>end_nighttime</code> → GameManager tweens night out; LevelManager runs <code>_setup_day()</code> again. <span class="todo-flag">TODO: delay this to play a success jingle when no lives were lost.</span>' },
+];
+
+/* ════════════════════════════════════════════════════════════
+   RENDERING
+   ════════════════════════════════════════════════════════════ */
+
+const $ = (s, el=document) => el.querySelector(s);
+const $$ = (s, el=document) => [...el.querySelectorAll(s)];
+const STATUS_ICON = { done: "✔", partial: "◐", missing: "○", broken: "✖" };
+const STATUS_COLOR = { done: "var(--done)", partial: "var(--partial)", missing: "var(--missing)", broken: "var(--broken)" };
+
+/* Tabs */
+$("#nav").addEventListener("click", e => {
+  const btn = e.target.closest("button"); if (!btn) return;
+  $$("#nav button").forEach(b => b.classList.toggle("active", b === btn));
+  $$(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + btn.dataset.tab));
+});
+
+/* Overview tiles */
+(function renderOverview() {
+  const counts = { done: 0, partial: 0, missing: 0, broken: 0 };
+  SYSTEMS.forEach(s => counts[s.status]++);
+  $("#overview-tiles").innerHTML = `
+    <div class="tile"><div class="num">${SYSTEMS.length}</div><div class="lbl">systems tracked</div></div>
+    <div class="tile"><div class="num" style="color:var(--done)">${counts.done}</div><div class="lbl">done</div></div>
+    <div class="tile"><div class="num" style="color:var(--partial)">${counts.partial}</div><div class="lbl">partial</div></div>
+    <div class="tile"><div class="num" style="color:var(--missing)">${counts.missing}</div><div class="lbl">missing</div></div>
+    <div class="tile"><div class="num" style="color:var(--broken)">${counts.broken}</div><div class="lbl">broken</div></div>`;
+  const blockers = ROADMAP[0].items.slice(0, 5).map(i =>
+    `<div class="task"><span style="color:var(--red)">▸</span><div><div class="t-title">${i.t}</div><div class="t-desc">${i.d}</div></div></div>`).join("");
+  $("#overview-blockers").innerHTML = blockers;
+})();
+
+/* Systems cards */
+let fStatus = "all", fGroup = "all", fSearch = "";
+function renderCards() {
+  const wrap = $("#sys-cards");
+  wrap.innerHTML = "";
+  SYSTEMS.filter(s =>
+    (fStatus === "all" || s.status === fStatus) &&
+    (fGroup === "all" || s.group === fGroup) &&
+    (fSearch === "" || (s.name + s.summary + s.files.join(" ")).toLowerCase().includes(fSearch))
+  ).forEach(s => {
+    const el = document.createElement("div");
+    el.className = "card";
+    el.innerHTML = `
+      <div class="top">
+        <h3>${STATUS_ICON[s.status]} ${s.name}</h3>
+        <span class="pill ${s.status}">${s.status}</span>
+      </div>
+      <div class="group-tag">${s.group === "object" ? "objects & tools" : s.group === "ui" ? "ui & meta" : "core"}</div>
+      <div class="summary">${s.summary}</div>
+      <div class="details">${s.details}
+        <div class="files">${s.files.length ? "📁 " + s.files.map(f => `<code>${f}</code>`).join("") : ""}</div>
+      </div>`;
+    el.addEventListener("click", () => el.classList.toggle("expanded"));
+    wrap.appendChild(el);
+  });
+  if (!wrap.children.length) wrap.innerHTML = `<p style="color:var(--muted)">No systems match.</p>`;
+}
+$("#sys-filters").addEventListener("click", e => {
+  const chip = e.target.closest(".chip"); if (!chip) return;
+  if (chip.dataset.f) { fStatus = chip.dataset.f; $$("[data-f]").forEach(c => c.classList.toggle("on", c === chip)); }
+  if (chip.dataset.g) { fGroup = chip.dataset.g; $$("[data-g]").forEach(c => c.classList.toggle("on", c === chip)); }
+  renderCards();
+});
+$("#sys-search").addEventListener("input", e => { fSearch = e.target.value.toLowerCase(); renderCards(); });
+renderCards();
+
+/* Architecture map */
+(function renderMap() {
+  const svg = $("#arch-svg");
+  const NS = "http://www.w3.org/2000/svg";
+  const nodeById = Object.fromEntries(MAP_NODES.map(n => [n.id, n]));
+  const mk = (tag, attrs) => { const el = document.createElementNS(NS, tag); for (const k in attrs) el.setAttribute(k, attrs[k]); return el; };
+
+  // edges first (under nodes)
+  const edgeEls = MAP_EDGES.map((e, i) => {
+    const a = nodeById[e.a], b = nodeById[e.b];
+    const ax = a.x + a.w / 2, ay = a.y + a.h / 2, bx = b.x + b.w / 2, by = b.y + b.h / 2;
+    const mx = (ax + bx) / 2, my = (ay + by) / 2 - 18;
+    const path = mk("path", { d: `M ${ax} ${ay} Q ${mx} ${my} ${bx} ${by}`, class: "map-edge" + (e.broken ? " broken-edge" : "") });
+    const label = mk("text", { x: mx, y: my + 4, class: "edge-label" });
+    label.textContent = e.label;
+    svg.appendChild(path); svg.appendChild(label);
+    return { path, label, e };
+  });
+
+  const sysById = Object.fromEntries(SYSTEMS.map(s => [s.id, s]));
+  // node id → system id mapping where names differ
+  const SYS_FOR_NODE = { dragdrop: "dragdrop", eventbus: "eventbus", levelmanager: "levelmanager",
+    gamemanager: "gamemanager", conditions: "conditions", state: "state", seed: "seed", soil: "soil",
+    wateringcan: "wateringcan", curtains: "curtains", weeds: "weeds", bud: "bud", trowel: "trowel", journal: "journal" };
+
+  const nodeEls = MAP_NODES.map(n => {
+    const g = mk("g", { class: "map-node", "data-id": n.id });
+    g.appendChild(mk("rect", { x: n.x, y: n.y, width: n.w, height: n.h, rx: 8 }));
+    const sys = sysById[SYS_FOR_NODE[n.id]];
+    const dotColor = sys ? STATUS_COLOR[sys.status] : "var(--missing)";
+    g.appendChild(mk("circle", { cx: n.x + 12, cy: n.y + 14, r: 4, fill: dotColor, class: "status-dot" }));
+    const t1 = mk("text", { x: n.x + n.w / 2 + 4, y: n.y + 19 }); t1.textContent = n.label;
+    const t2 = mk("text", { x: n.x + n.w / 2, y: n.y + 35, "font-size": "9.5", fill: "var(--muted)" }); t2.textContent = n.sub;
+    g.appendChild(t1); g.appendChild(t2);
+    svg.appendChild(g);
+    return g;
+  });
+
+  let selected = null;
+  function select(id) {
+    selected = id;
+    nodeEls.forEach(g => {
+      const isSel = g.dataset.id === id;
+      const isNeighbor = id && MAP_EDGES.some(e => (e.a === id && e.b === g.dataset.id) || (e.b === id && e.a === g.dataset.id));
+      g.classList.toggle("selected", isSel);
+      g.classList.toggle("dimmed", id && !isSel && !isNeighbor);
+    });
+    edgeEls.forEach(({ path, label, e }) => {
+      const on = id && (e.a === id || e.b === id);
+      path.classList.toggle("hl", on && !e.broken);
+      path.classList.toggle("dimmed", id && !on);
+      label.classList.toggle("hl", on);
+    });
+    const detail = $("#map-detail");
+    if (!id) { detail.innerHTML = '<span class="placeholder">Select a node above to see its role, files, and connections.</span>'; return; }
+    const sys = sysById[SYS_FOR_NODE[id]];
+    const conns = MAP_EDGES.filter(e => e.a === id || e.b === id)
+      .map(e => `<li>${e.a === id ? "→ <b>" + nodeById[e.b].label + "</b>" : "← <b>" + nodeById[e.a].label + "</b>"} · ${e.label}${e.broken ? ' <span class="bug-flag">(broken)</span>' : ""}</li>`).join("");
+    detail.innerHTML = sys
+      ? `<b>${sys.name}</b> <span class="pill ${sys.status}">${sys.status}</span><br>${sys.summary}
+         ${sys.files.length ? "<div style='margin-top:6px'>📁 " + sys.files.map(f => `<code>${f}</code>`).join(" ") + "</div>" : ""}
+         <ul style="margin:8px 0 0; padding-left:20px;">${conns}</ul>`
+      : `<b>${nodeById[id].label}</b><ul style="margin:8px 0 0; padding-left:20px;">${conns}</ul>`;
+  }
+  nodeEls.forEach(g => g.addEventListener("click", ev => { ev.stopPropagation(); select(g.dataset.id === selected ? null : g.dataset.id); }));
+  svg.addEventListener("click", () => select(null));
+})();
+
+/* Day loop flow */
+(function renderFlow() {
+  const flow = $("#flow");
+  FLOW_STEPS.forEach((s, i) => {
+    const el = document.createElement("div");
+    el.className = "flow-step";
+    el.innerHTML = `<div class="n">STEP ${s.n}</div><h4>${s.t}</h4><p>${s.s}</p>`;
+    el.addEventListener("click", () => {
+      $$(".flow-step").forEach(f => f.classList.toggle("sel", f === el));
+      $("#flow-detail").innerHTML = s.d;
+    });
+    flow.appendChild(el);
+  });
+})();
+
+/* Roadmap with localStorage persistence */
+const LS_KEY = "plantGameSystemsDoc.v1";
+function loadChecks() { try { return JSON.parse(localStorage.getItem(LS_KEY)) || {}; } catch { return {}; } }
+function saveChecks(c) { localStorage.setItem(LS_KEY, JSON.stringify(c)); }
+
+function renderRoadmap() {
+  const checks = loadChecks();
+  const wrap = $("#roadmap");
+  wrap.innerHTML = "";
+  ROADMAP.forEach(block => {
+    const div = document.createElement("div");
+    div.className = "ms-block";
+    div.innerHTML = `<h3><span class="tag ${block.p}">${block.p.toUpperCase()}</span>${block.title}</h3>`;
+    block.items.forEach(item => {
+      const checked = !!checks[item.id];
+      const t = document.createElement("label");
+      t.className = "task" + (checked ? " checked" : "");
+      t.innerHTML = `<input type="checkbox" ${checked ? "checked" : ""} data-id="${item.id}">
+        <div><div class="t-title">${item.t}</div><div class="t-desc">${item.d}</div></div>`;
+      div.appendChild(t);
+    });
+    wrap.appendChild(div);
+  });
+  updateProgress();
+}
+function updateProgress() {
+  const checks = loadChecks();
+  const all = ROADMAP.flatMap(b => b.items);
+  const done = all.filter(i => checks[i.id]).length;
+  const pct = Math.round((done / all.length) * 100);
+  $("#progress-fill").style.width = pct + "%";
+  $("#progress-pct").textContent = `${pct}% · ${done}/${all.length} items`;
+  $("#rm-count").textContent = `${done} of ${all.length} checked`;
+}
+$("#roadmap").addEventListener("change", e => {
+  if (e.target.type !== "checkbox") return;
+  const checks = loadChecks();
+  checks[e.target.dataset.id] = e.target.checked;
+  saveChecks(checks);
+  e.target.closest(".task").classList.toggle("checked", e.target.checked);
+  updateProgress();
+});
+$("#rm-reset").addEventListener("click", () => {
+  if (confirm("Reset all roadmap checkboxes?")) { saveChecks({}); renderRoadmap(); }
+});
+renderRoadmap();
+</script>
+</body>
+</html>
